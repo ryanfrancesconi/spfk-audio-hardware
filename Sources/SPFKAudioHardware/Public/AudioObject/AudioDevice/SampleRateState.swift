@@ -73,7 +73,10 @@ public actor SampleRateState {
 
                         let device: AudioDevice = try await AudioObjectPool.shared.lookup(id: objectID)
 
-                        return device.nominalSampleRate
+                        // A late notification for an earlier change still reads the old rate.
+                        guard device.nominalSampleRate == requestedRate else { continue }
+
+                        return requestedRate
                     }
 
                     return nil
