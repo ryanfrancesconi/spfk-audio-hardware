@@ -39,6 +39,14 @@ for await note in NotificationCenter.default.notifications(named: .deviceListCha
 }
 ```
 
+## Concurrency
+
+Swift 6 language mode with strict concurrency checking. `AudioHardwareManager`, `AudioObjectPool`
+and each device's `SampleRateState` are actors. `AudioDevice` is a `Sendable` class whose property
+getters and setters are synchronous HAL calls with no actor hop; lookups and device lists are
+`async`. `updateAndWait(sampleRate:)` cancels a change already waiting and throws if the device
+has not confirmed the new rate before a timeout.
+
 ## Notes
 
 - Call `start()` before use. Nothing is observed until it has been called; calling it again is harmless.
