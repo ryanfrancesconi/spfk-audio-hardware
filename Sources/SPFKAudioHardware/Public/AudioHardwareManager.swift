@@ -18,6 +18,12 @@ public actor AudioHardwareManager {
     var cache = AudioDeviceCache()
 
     var listener: AudioObjectPropertyListener?
+
+    /// Ends the reader's stream; set while listening.
+    private var notifications: AsyncStream<any PropertyAddressNotification>.Continuation?
+
+    /// Handles notifications one at a time in arrival order; set while listening.
+    private var notificationReader: Task<Void, Never>?
 }
 
 // MARK: - Lifecycle
@@ -35,19 +41,25 @@ extension AudioHardwareManager {
             return
         }
 
+        let (stream, continuation) = AsyncStream.makeStream(of: (any PropertyAddressNotification).self)
+        notifications = continuation
+
+        // A device-list diff finishes before the next notification is handled.
+        notificationReader = Task {
+            for await notification in stream {
+                do {
+                    try await callback(with: notification)
+                } catch {
+                    Log.error(error)
+                }
+            }
+        }
+
         listener = AudioObjectPropertyListener(
             notificationType: notificationType,
             objectID: objectID,
-            eventHandler: { [weak self] notification in
-                guard let self else { return }
-
-                Task { @MainActor in
-                    do {
-                        try await callback(with: notification)
-                    } catch {
-                        Log.error(error)
-                    }
-                }
+            eventHandler: { notification in
+                continuation.yield(notification)
             }
         )
 
@@ -69,6 +81,12 @@ extension AudioHardwareManager {
 
         try listener?.stop()
         listener = nil
+
+        // Delivers what was already received, then ends.
+        notifications?.finish()
+        notifications = nil
+        await notificationReader?.value
+        notificationReader = nil
     }
 
     /// Stops listening and fully tears down the device cache, removing all pooled objects.

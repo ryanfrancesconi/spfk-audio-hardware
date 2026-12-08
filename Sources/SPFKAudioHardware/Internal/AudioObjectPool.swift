@@ -13,7 +13,20 @@ public actor AudioObjectPool {
     private var pool = [AudioObjectID: any AudioPropertyListenerModel]()
     private var listeners = [AudioObjectID: AudioObjectPropertyListener]()
 
-    private init() {}
+    /// Every listener's notifications, in the order the HAL delivered them.
+    private let notifications: AsyncStream<any PropertyAddressNotification>.Continuation
+
+    private init() {
+        let (stream, continuation) = AsyncStream.makeStream(of: (any PropertyAddressNotification).self)
+        notifications = continuation
+
+        // Lives as long as the pool, which is a singleton.
+        Task {
+            for await notification in stream {
+                await Self.post(notification)
+            }
+        }
+    }
 
     func get<O: AudioPropertyListenerModel>(_ id: AudioObjectID) -> O? {
         pool[id] as? O
@@ -71,10 +84,8 @@ extension AudioObjectPool {
         let listener = AudioObjectPropertyListener(
             notificationType: audioObject.notificationType,
             objectID: id,
-            eventHandler: { [weak self] notification in
-                guard let self else { return }
-
-                Task { await received(id: id, notification: notification) }
+            eventHandler: { [notifications] notification in
+                notifications.yield(notification)
             }
         )
 
@@ -105,7 +116,7 @@ extension AudioObjectPool {
 }
 
 extension AudioObjectPool {
-    @MainActor private func received(id: AudioObjectID, notification: any PropertyAddressNotification) {
+    @MainActor private static func post(_ notification: any PropertyAddressNotification) {
         NotificationCenter.default.post(
             name: notification.name,
             object: notification
