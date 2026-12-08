@@ -24,10 +24,6 @@ extension AudioObjectPropertyAddress {
         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
         element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain
     ) {
-        if #available(macOS 15, *) {
-            self = PropertyAddress(selector, scope: scope, element: element)
-        } else {
-            self.init(mSelector: selector, mScope: scope, mElement: element)
-        }
+        self.init(mSelector: selector, mScope: scope, mElement: element)
     }
 }
