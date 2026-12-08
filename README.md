@@ -47,6 +47,15 @@ getters and setters are synchronous HAL calls with no actor hop; lookups and dev
 `async`. `updateAndWait(sampleRate:)` cancels a change already waiting and throws if the device
 has not confirmed the new rate before a timeout.
 
+## Relation to CoreAudio's Swift API
+
+Since macOS 15, CoreAudio's Swift overlay has its own object model of the HAL: the `AudioHardware*`
+classes, from the system object down to devices, streams, controls and process taps. They mirror HAL
+objects and their properties one for one, with throwing getters and setters. This package predates
+them: it derives from SimplyCoreAudio, begun in 2014, and was written against the C API because there
+was no Swift one. It is a layer above that mirror: it confirms sample-rate changes, delivers typed
+notifications and device-list differences, and names channels.
+
 ## Notes
 
 - Call `start()` before use. Nothing is observed until it has been called; calling it again is harmless.
