@@ -1,0 +1,120 @@
+// Copyright Ryan Francesconi. All Rights Reserved. Revision History at https://github.com/ryanfrancesconi/spfk-audio-hardware
+
+import CoreAudio
+import Foundation
+import SPFKBase
+import SPFKTesting
+import Testing
+
+@testable import SPFKAudioHardware
+
+extension HardwareSuite {
+    /// Property-change delivery through the pool and the manager, driven by `MockAudioBackend`
+    /// firing its recorded listeners. Nested in ``HardwareSuite`` because the backend swap is
+    /// process-global.
+    @Suite(.serialized, .tags(.hardware, .notification))
+    final class PropertyListenerMockTests {
+        /// No real device carries this ID, so the shared pool cannot hand back a real device for it.
+        static let mockID: AudioObjectID = 900_001
+
+        // MARK: - Listener lifetime and handler access
+
+        /// Fires from a thread while the pool stops and restarts its listeners. The read of the
+        /// handler on the firing thread and its reset on the pool's actor race; run under Thread
+        /// Sanitizer to see it.
+        @Test func firingWhileListenersRestart() async throws {
+            try await withPooledMockDevice { device, mock in
+                let pool = AudioObjectPool.shared
+                let id = device.objectID
+
+                let firing = Task {
+                    await runOnThread {
+                        for _ in 0 ..< 1000 {
+                            mock.fire(objectID: id, addresses: [Self.volumeAddress(element: 0)])
+                        }
+                    }
+                }
+
+                for _ in 0 ..< 1000 {
+                    await pool.stopListening()
+                    await pool.startListening(to: device)
+                }
+
+                await firing.value
+            }
+        }
+
+        /// A callback already in flight when its listener is stopped and released. Reads freed
+        /// memory unless the callback holds what it reaches; run under Address Sanitizer to see it.
+        @Test func callbackAfterListenerReleasedPostsNothing() async throws {
+            try await withPooledMockDevice { device, mock in
+                let id = device.objectID
+                let record = try #require(mock.listeners(for: id).first)
+
+                await AudioObjectPool.shared.remove(id)
+                #expect(mock.listeners(for: id).isEmpty)
+
+                let recorder = Self.volumeChannelRecorder(objectID: id)
+
+                mock.fireUnconditionally(record, addresses: [Self.volumeAddress(element: 1)])
+
+                try await Task.sleep(for: .milliseconds(300))
+                #expect(recorder.recorded.isEmpty)
+            }
+        }
+    }
+}
+
+// MARK: - Helpers
+
+extension HardwareSuite.PropertyListenerMockTests {
+    /// Pools a mock device, starts listening to it, runs `body`, and leaves the pool empty and the
+    /// real backend installed, whether `body` passes or throws.
+    func withPooledMockDevice(
+        name: String = "Mock Device",
+        _ body: (AudioDevice, MockAudioBackend) async throws -> Void
+    ) async throws {
+        let pool = AudioObjectPool.shared
+        await pool.removeAll()
+
+        defer {
+            AudioBackend._reset()
+        }
+
+        let (device, mock) = try await MockDeviceFactory.makeDevice(objectID: Self.mockID, name: name)
+
+        await pool.insert(device, for: device.objectID)
+        await pool.startListening(to: device)
+
+        do {
+            try await body(device, mock)
+        } catch {
+            await pool.removeAll()
+            throw error
+        }
+
+        await pool.removeAll()
+    }
+
+    static func volumeAddress(element: AudioObjectPropertyElement) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyVolumeScalar,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: element
+        )
+    }
+
+    /// Records the channel of each volume change posted for `objectID`.
+    static func volumeChannelRecorder(objectID: AudioObjectID) -> NotificationRecorder<UInt32> {
+        NotificationRecorder(names: [.deviceVolumeDidChange]) { object in
+            guard case let .deviceVolumeDidChange(id, channel, _) = object as? AudioDeviceNotification,
+                  id == objectID else { return nil }
+            return channel
+        }
+    }
+
+    /// The number of positions holding a value lower than the one before.
+    static func inversions(in values: [UInt32]) -> Int {
+        zip(values, values.dropFirst()).filter { $1 < $0 }.count
+    }
+}

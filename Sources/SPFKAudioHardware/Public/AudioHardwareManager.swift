@@ -68,7 +68,6 @@ extension AudioHardwareManager {
         try await cache.stop()
 
         try listener?.stop()
-        listener?.eventHandler = nil
         listener = nil
     }
 

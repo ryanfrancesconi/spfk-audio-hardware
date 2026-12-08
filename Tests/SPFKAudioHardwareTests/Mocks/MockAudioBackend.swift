@@ -1,6 +1,7 @@
 // Copyright Ryan Francesconi. All Rights Reserved. Revision History at https://github.com/ryanfrancesconi/spfk-audio-hardware
 
 import CoreAudio
+import os
 @testable import SPFKAudioHardware
 
 /// A mock backend that returns preconfigured property data for testing.
@@ -41,6 +42,9 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
 
     /// Records of set calls for verification.
     private(set) var setCalls = [PropertyKey: Data]()
+
+    /// Registered listener procs. Locked because the HAL's stand-in fires them from another thread.
+    private let listenerRecords = OSAllocatedUnfairLock<[ListenerRecord]>(initialState: [])
 
     // MARK: - Registration API
 
@@ -212,7 +216,9 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         listener: AudioObjectPropertyListenerProc,
         clientData: UnsafeMutableRawPointer?
     ) -> OSStatus {
-        kAudioHardwareNoError
+        let record = ListenerRecord(objectID: objectID, listener: listener, clientData: clientData)
+        listenerRecords.withLock { $0.append(record) }
+        return kAudioHardwareNoError
     }
 
     func removePropertyListener(
@@ -221,6 +227,52 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         listener: AudioObjectPropertyListenerProc,
         clientData: UnsafeMutableRawPointer?
     ) -> OSStatus {
-        kAudioHardwareNoError
+        let clientAddress = UInt(bitPattern: clientData)
+
+        listenerRecords.withLock { records in
+            if let index = records.firstIndex(where: {
+                $0.objectID == objectID && UInt(bitPattern: $0.clientData) == clientAddress
+            }) {
+                records.remove(at: index)
+            }
+        }
+        return kAudioHardwareNoError
+    }
+}
+
+// MARK: - Firing property changes
+
+extension MockAudioBackend {
+    /// A registered listener proc. Pointers are only compared and passed back to the proc.
+    struct ListenerRecord: @unchecked Sendable {
+        let objectID: AudioObjectID
+        let listener: AudioObjectPropertyListenerProc
+        let clientData: UnsafeMutableRawPointer?
+    }
+
+    /// The listeners currently registered for `objectID`.
+    func listeners(for objectID: AudioObjectID) -> [ListenerRecord] {
+        listenerRecords.withLock { $0.filter { $0.objectID == objectID } }
+    }
+
+    /// Calls every listener registered for `objectID`, as the HAL does on its own thread.
+    func fire(objectID: AudioObjectID, addresses: [AudioObjectPropertyAddress]) {
+        // Called outside the lock: a proc may reach code that adds or removes a listener.
+        for record in listeners(for: objectID) {
+            Self.call(record, addresses: addresses)
+        }
+    }
+
+    /// Calls a captured listener whether or not it is still registered: a callback already in flight
+    /// when the listener was removed.
+    func fireUnconditionally(_ record: ListenerRecord, addresses: [AudioObjectPropertyAddress]) {
+        Self.call(record, addresses: addresses)
+    }
+
+    private static func call(_ record: ListenerRecord, addresses: [AudioObjectPropertyAddress]) {
+        addresses.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            _ = record.listener(record.objectID, UInt32(buffer.count), base, record.clientData)
+        }
     }
 }

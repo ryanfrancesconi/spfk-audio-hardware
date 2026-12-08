@@ -98,8 +98,6 @@ extension AudioObjectPool {
             } catch let error as NSError {
                 Log.error(error)
             }
-
-            listener.value.eventHandler = nil
         }
 
         listeners.removeAll()
