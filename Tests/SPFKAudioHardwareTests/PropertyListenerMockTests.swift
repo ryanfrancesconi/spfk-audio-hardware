@@ -190,6 +190,37 @@ extension HardwareSuite {
                 try await manager.unregister()
             }
         }
+
+        // MARK: - Device name
+
+        /// A rename reported by the HAL is what `name` returns afterwards.
+        @Test func nameFollowsRename() async throws {
+            try await withPooledMockDevice(name: "Before Rename") { device, mock in
+                let id = device.objectID
+                #expect(device.name == "Before Rename")
+
+                let recorder = NotificationRecorder<AudioObjectID>(names: [.deviceNameDidChange]) { object in
+                    guard case let .deviceNameDidChange(objectID) = object as? AudioDeviceNotification,
+                          objectID == id else { return nil }
+                    return objectID
+                }
+
+                mock.registerString(objectID: id, selector: kAudioObjectPropertyName, value: "After Rename")
+                mock.fire(objectID: id, addresses: [
+                    AudioObjectPropertyAddress(
+                        mSelector: kAudioObjectPropertyName,
+                        mScope: kAudioObjectPropertyScopeGlobal,
+                        mElement: kAudioObjectPropertyElementMain
+                    ),
+                ])
+
+                let received = try await recorder.wait(forCount: 1, timeout: 2)
+                #expect(received == [id])
+
+                #expect(device.name == "After Rename")
+                #expect(device.nameAndID == "After Rename (\(id))")
+            }
+        }
     }
 }
 

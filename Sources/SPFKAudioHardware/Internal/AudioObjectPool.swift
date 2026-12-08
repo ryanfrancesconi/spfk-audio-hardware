@@ -84,7 +84,12 @@ extension AudioObjectPool {
         let listener = AudioObjectPropertyListener(
             notificationType: audioObject.notificationType,
             objectID: id,
-            eventHandler: { [notifications] notification in
+            eventHandler: { [notifications, weak device = audioObject as? AudioDevice] notification in
+                // Before posting, so an observer of the rename reads the new name.
+                if case .deviceNameDidChange = notification as? AudioDeviceNotification {
+                    device?.refreshName()
+                }
+
                 notifications.yield(notification)
             }
         )

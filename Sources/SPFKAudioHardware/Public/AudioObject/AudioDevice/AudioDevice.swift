@@ -3,6 +3,7 @@
 
 import CoreAudio
 import Foundation
+import os
 import SPFKBase
 
 /// This class represents an audio device managed by [Core Audio](https://developer.apple.com/documentation/coreaudio).
@@ -24,7 +25,8 @@ public final class AudioDevice: AudioPropertyListenerModel, Sendable {
         kAudioEndPointDeviceClassID,
     ]
 
-    private nonisolated(unsafe) var _deviceName: String = ""
+    /// A Core Audio read costs tens to hundreds of microseconds, so `name` answers from here.
+    private let cachedName = OSAllocatedUnfairLock(initialState: "")
 
     /// Whether the given `AudioClassID` is a recognized audio device class.
     public static func isSupported(classID: AudioClassID) -> Bool {
@@ -55,7 +57,13 @@ public final class AudioDevice: AudioPropertyListenerModel, Sendable {
             throw NSError(description: "Unknown classID (\(classID.fourCC))")
         }
 
-        _deviceName = objectName ?? "<Unknown Device Name>"
+        refreshName()
+    }
+
+    /// Re-reads the name from Core Audio. The pool calls this when the device reports a rename.
+    func refreshName() {
+        let name = objectName ?? "<Unknown Device Name>"
+        cachedName.withLock { $0 = name }
     }
 
     // MARK: - AudioObject Overrides
@@ -63,10 +71,10 @@ public final class AudioDevice: AudioPropertyListenerModel, Sendable {
     /// The audio device's name as reported by Core Audio.
     ///
     /// - Returns: An audio device's name.
-    public var name: String { _deviceName }
+    public var name: String { cachedName.withLock { $0 } }
 
     /// The device name followed by its object ID in parentheses, e.g. `"Built-in Output (42)"`.
-    public var nameAndID: String { "\(_deviceName) (\(objectID))" }
+    public var nameAndID: String { "\(name) (\(objectID))" }
 }
 
 extension AudioDevice: CustomStringConvertible {

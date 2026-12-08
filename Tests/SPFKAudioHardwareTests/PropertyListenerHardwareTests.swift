@@ -64,5 +64,62 @@ extension HardwareSuite {
             try await wait(sec: 0.5)
             #expect(recorder.recorded.isEmpty)
         }
+
+        /// Renames an aggregate over the Null device and expects `name` to follow.
+        @Test func aggregateNameFollowsRename() async throws {
+            let aggregate = try await createAggregateDevice()
+
+            do {
+                try await renameAndCheck(aggregate)
+            } catch {
+                try await removeAggregateDeviceAndWait(aggregate)
+                throw error
+            }
+
+            try await removeAggregateDeviceAndWait(aggregate)
+        }
+
+        private func renameAndCheck(_ device: AudioDevice) async throws {
+            let id = device.objectID
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioObjectPropertyName,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+
+            var isSettable: DarwinBoolean = false
+            let settableStatus = AudioBackend.current.isPropertySettable(id, address: &address, isSettable: &isSettable)
+            print("aggregate name settable:", isSettable.boolValue, "status:", settableStatus.fourCC)
+
+            guard settableStatus == kAudioHardwareNoError, isSettable.boolValue else { return }
+
+            await AudioObjectPool.shared.startListening(to: device)
+
+            let recorder = NotificationRecorder<AudioObjectID>(names: [.deviceNameDidChange]) { object in
+                guard case let .deviceNameDidChange(objectID) = object as? AudioDeviceNotification,
+                      objectID == id else { return nil }
+                return objectID
+            }
+
+            let newName = "\(Self.aggregateDeviceName) Renamed"
+            var cfName = newName as CFString
+
+            let status = withUnsafePointer(to: &cfName) { pointer in
+                AudioBackend.current.setPropertyData(
+                    id,
+                    address: &address,
+                    qualifierDataSize: 0,
+                    qualifierData: nil,
+                    dataSize: UInt32(MemoryLayout<CFString>.size),
+                    data: pointer
+                )
+            }
+            #expect(status == kAudioHardwareNoError)
+
+            let received = try await recorder.wait(forCount: 1, timeout: 3)
+            #expect(received == [id])
+            #expect(device.objectName == newName)
+            #expect(device.name == newName)
+        }
     }
 }
