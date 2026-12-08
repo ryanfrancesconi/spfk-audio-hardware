@@ -24,7 +24,7 @@ public protocol AudioObjectModel: Hashable, Sendable {
 
 extension AudioObjectModel {
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.hashValue == rhs.hashValue
+        lhs.objectID == rhs.objectID
     }
 
     /// The hash value.
