@@ -16,7 +16,7 @@ import os
 /// mock.register(objectID: 42, selector: kAudioDevicePropertyTransportType, value: kAudioDeviceTransportTypeVirtual)
 /// AudioBackend._setForTesting(mock)
 /// ```
-final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
+final class MockAudioBackend: AudioObjectBackend, Sendable {
     // MARK: - PropertyKey
 
     struct PropertyKey: Hashable {
@@ -28,23 +28,31 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
 
     // MARK: - Storage
 
-    /// Raw byte storage for each property.
-    private var properties = [PropertyKey: Data]()
+    /// Locked because the backend is process-wide: suites that do not install it read it while
+    /// others register into it, and listeners fire from another thread.
+    private struct State {
+        /// Raw byte storage for each property.
+        var properties = [PropertyKey: Data]()
 
-    /// String values stored separately for proper CFString handling.
-    private var stringProperties = [PropertyKey: String]()
+        /// String values stored separately for proper CFString handling.
+        var stringProperties = [PropertyKey: String]()
 
-    /// Which properties exist (for hasProperty queries).
-    private var existingProperties = Set<PropertyKey>()
+        /// Which properties exist (for hasProperty queries).
+        var existingProperties = Set<PropertyKey>()
 
-    /// Which properties are settable.
-    private var settableProperties = Set<PropertyKey>()
+        /// Which properties are settable.
+        var settableProperties = Set<PropertyKey>()
+
+        /// Records of set calls for verification.
+        var setCalls = [PropertyKey: Data]()
+
+        var listenerRecords = [ListenerRecord]()
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// Records of set calls for verification.
-    private(set) var setCalls = [PropertyKey: Data]()
-
-    /// Registered listener procs. Locked because the HAL's stand-in fires them from another thread.
-    private let listenerRecords = OSAllocatedUnfairLock<[ListenerRecord]>(initialState: [])
+    var setCalls: [PropertyKey: Data] { state.withLock { $0.setCalls } }
 
     // MARK: - Registration API
 
@@ -58,14 +66,14 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         settable: Bool = false
     ) {
         let key = PropertyKey(objectID: objectID, selector: selector, scope: scope, element: element)
-        existingProperties.insert(key)
 
         var mutableValue = value
         let data = withUnsafeBytes(of: &mutableValue) { Data($0) }
-        properties[key] = data
 
-        if settable {
-            settableProperties.insert(key)
+        state.withLock {
+            $0.existingProperties.insert(key)
+            $0.properties[key] = data
+            if settable { $0.settableProperties.insert(key) }
         }
     }
 
@@ -82,10 +90,12 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         settable: Bool = false
     ) {
         let key = PropertyKey(objectID: objectID, selector: selector, scope: scope, element: element)
-        existingProperties.insert(key)
-        stringProperties[key] = value
 
-        if settable { settableProperties.insert(key) }
+        state.withLock {
+            $0.existingProperties.insert(key)
+            $0.stringProperties[key] = value
+            if settable { $0.settableProperties.insert(key) }
+        }
     }
 
     /// Register an array property (e.g., preferredChannelsForStereo, clockSourceIDs).
@@ -98,14 +108,16 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         settable: Bool = false
     ) {
         let key = PropertyKey(objectID: objectID, selector: selector, scope: scope, element: element)
-        existingProperties.insert(key)
 
         let data = values.withUnsafeBufferPointer { bufferPtr in
             Data(bytes: bufferPtr.baseAddress!, count: MemoryLayout<T>.stride * values.count)
         }
-        properties[key] = data
 
-        if settable { settableProperties.insert(key) }
+        state.withLock {
+            $0.existingProperties.insert(key)
+            $0.properties[key] = data
+            if settable { $0.settableProperties.insert(key) }
+        }
     }
 
     /// Mark a property as existing but with no data (for hasProperty-only checks).
@@ -116,7 +128,7 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain
     ) {
         let key = PropertyKey(objectID: objectID, selector: selector, scope: scope, element: element)
-        existingProperties.insert(key)
+        state.withLock { _ = $0.existingProperties.insert(key) }
     }
 
     // MARK: - AudioObjectBackend Conformance
@@ -127,7 +139,7 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
     ) -> Bool {
         let key = PropertyKey(objectID: objectID, selector: address.mSelector,
                               scope: address.mScope, element: address.mElement)
-        return existingProperties.contains(key)
+        return state.withLock { $0.existingProperties.contains(key) }
     }
 
     func isPropertySettable(
@@ -137,8 +149,11 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
     ) -> OSStatus {
         let key = PropertyKey(objectID: objectID, selector: address.mSelector,
                               scope: address.mScope, element: address.mElement)
-        guard existingProperties.contains(key) else { return kAudioHardwareBadObjectError }
-        isSettable = DarwinBoolean(settableProperties.contains(key))
+        let (exists, settable) = state.withLock {
+            ($0.existingProperties.contains(key), $0.settableProperties.contains(key))
+        }
+        guard exists else { return kAudioHardwareBadObjectError }
+        isSettable = DarwinBoolean(settable)
         return kAudioHardwareNoError
     }
 
@@ -152,12 +167,14 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         let key = PropertyKey(objectID: objectID, selector: address.mSelector,
                               scope: address.mScope, element: address.mElement)
 
-        if stringProperties[key] != nil {
+        let (string, data) = state.withLock { ($0.stringProperties[key], $0.properties[key]) }
+
+        if string != nil {
             dataSize = UInt32(MemoryLayout<CFString>.size)
             return kAudioHardwareNoError
         }
 
-        guard let data = properties[key] else { return kAudioHardwareBadObjectError }
+        guard let data else { return kAudioHardwareBadObjectError }
         dataSize = UInt32(data.count)
         return kAudioHardwareNoError
     }
@@ -173,8 +190,10 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         let key = PropertyKey(objectID: objectID, selector: address.mSelector,
                               scope: address.mScope, element: address.mElement)
 
+        let (string, stored) = state.withLock { ($0.stringProperties[key], $0.properties[key]) }
+
         // Handle CFString properties with proper ARC semantics
-        if let string = stringProperties[key] {
+        if let string {
             let cfString = string as CFString
             // Write the CFString reference into the data pointer using ARC-safe assignment.
             // The data pointer is expected to point to a CFString variable.
@@ -184,7 +203,7 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
             return kAudioHardwareNoError
         }
 
-        guard let stored = properties[key] else { return kAudioHardwareBadObjectError }
+        guard let stored else { return kAudioHardwareBadObjectError }
         let copySize = min(Int(dataSize), stored.count)
         stored.withUnsafeBytes { ptr in
             data.copyMemory(from: ptr.baseAddress!, byteCount: copySize)
@@ -203,11 +222,15 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
     ) -> OSStatus {
         let key = PropertyKey(objectID: objectID, selector: address.mSelector,
                               scope: address.mScope, element: address.mElement)
-        guard settableProperties.contains(key) else { return kAudioHardwareBadObjectError }
         let newData = Data(bytes: data, count: Int(dataSize))
-        setCalls[key] = newData
-        properties[key] = newData
-        return kAudioHardwareNoError
+
+        let isSettable = state.withLock {
+            guard $0.settableProperties.contains(key) else { return false }
+            $0.setCalls[key] = newData
+            $0.properties[key] = newData
+            return true
+        }
+        return isSettable ? kAudioHardwareNoError : kAudioHardwareBadObjectError
     }
 
     func addPropertyListener(
@@ -217,7 +240,7 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
         clientData: UnsafeMutableRawPointer?
     ) -> OSStatus {
         let record = ListenerRecord(objectID: objectID, listener: listener, clientData: clientData)
-        listenerRecords.withLock { $0.append(record) }
+        state.withLock { $0.listenerRecords.append(record) }
         return kAudioHardwareNoError
     }
 
@@ -229,11 +252,11 @@ final class MockAudioBackend: AudioObjectBackend, @unchecked Sendable {
     ) -> OSStatus {
         let clientAddress = UInt(bitPattern: clientData)
 
-        listenerRecords.withLock { records in
-            if let index = records.firstIndex(where: {
+        state.withLock { state in
+            if let index = state.listenerRecords.firstIndex(where: {
                 $0.objectID == objectID && UInt(bitPattern: $0.clientData) == clientAddress
             }) {
-                records.remove(at: index)
+                state.listenerRecords.remove(at: index)
             }
         }
         return kAudioHardwareNoError
@@ -252,7 +275,7 @@ extension MockAudioBackend {
 
     /// The listeners currently registered for `objectID`.
     func listeners(for objectID: AudioObjectID) -> [ListenerRecord] {
-        listenerRecords.withLock { $0.filter { $0.objectID == objectID } }
+        state.withLock { $0.listenerRecords.filter { $0.objectID == objectID } }
     }
 
     /// Calls every listener registered for `objectID`, as the HAL does on its own thread.
