@@ -221,6 +221,36 @@ extension HardwareSuite {
                 #expect(device.nameAndID == "After Rename (\(id))")
             }
         }
+
+        // MARK: - Pool identity
+
+        /// Lookups of one ID that overlap all return the pooled instance, the one the listener updates.
+        @Test func concurrentLookupsShareOneInstance() async throws {
+            let pool = AudioObjectPool.shared
+            await pool.removeAll()
+
+            defer {
+                AudioBackend._reset()
+            }
+
+            _ = try await MockDeviceFactory.makeDevice(objectID: Self.mockID)
+
+            // The overlap depends on scheduling, so one round alone rarely shows it.
+            for _ in 0 ..< 20 {
+                let devices = try await withThrowingTaskGroup(of: AudioDevice.self) { group in
+                    for _ in 0 ..< 8 {
+                        group.addTask { try await pool.lookup(id: Self.mockID) }
+                    }
+                    return try await group.reduce(into: [AudioDevice]()) { $0.append($1) }
+                }
+
+                let pooled: AudioDevice? = await pool.get(Self.mockID)
+                await pool.removeAll()
+
+                let instance = try #require(pooled)
+                #expect(devices.allSatisfy { $0 === instance })
+            }
+        }
     }
 }
 

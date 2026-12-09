@@ -140,6 +140,12 @@ extension AudioObjectPool {
         }
 
         let device = try await O(objectID: id)
+
+        // A lookup that overlapped this one's suspension may have pooled the ID first.
+        if let pooled: O = get(id) {
+            return pooled
+        }
+
         insert(device, for: id)
 
         return device
