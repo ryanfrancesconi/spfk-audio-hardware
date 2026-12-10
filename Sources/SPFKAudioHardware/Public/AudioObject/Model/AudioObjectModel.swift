@@ -47,7 +47,7 @@ extension AudioObjectModel {
     /// The `AudioClassID` that identifies the class of this audio object.
     ///
     /// - Returns: *(optional)* An `AudioClassID`.
-    public var classID: AudioClassID? { // was lazy var
+    public var classID: AudioClassID? {
         guard let address = validAddress(selector: kAudioObjectPropertyClass) else { return nil }
 
         var acid = AudioClassID()
@@ -60,7 +60,7 @@ extension AudioObjectModel {
     /// The audio object that owns this audio object.
     ///
     /// - Returns: *(optional)* An `AudioObjectOwner`.
-    public func owningObject() async throws -> AudioObjectOwner? { // was lazy var
+    public func owningObject() async throws -> AudioObjectOwner? {
         guard let address = validAddress(selector: kAudioObjectPropertyOwner) else { return nil }
 
         var objectID = AudioObjectID()
@@ -116,66 +116,82 @@ extension AudioObjectModel {
 }
 
 extension AudioObjectModel {
-    func getPropertyData<T>(_ address: AudioObjectPropertyAddress,
-                            andValue value: inout T) -> OSStatus {
+    func getPropertyData<T>(
+        _ address: AudioObjectPropertyAddress,
+        andValue value: inout T
+    ) -> OSStatus {
         Self.getPropertyData(objectID, address: address, andValue: &value)
     }
 
     /// The property's size in bytes, for payloads whose length is not implied by a Swift type.
     func getPropertyDataSize(_ address: AudioObjectPropertyAddress, andSize size: inout UInt32) -> OSStatus {
-        Self.getPropertyDataArraySize(objectID,
-                                      address: address,
-                                      qualifierDataSize: nil,
-                                      qualifierData: [],
-                                      andSize: &size)
+        Self.getPropertyDataArraySize(
+            objectID,
+            address: address,
+            qualifierDataSize: nil,
+            qualifierData: [],
+            andSize: &size)
     }
 
     /// Reads a property of `size` bytes into a raw buffer.
     ///
     /// For variable-length payloads such as `AudioChannelLayout`, where `MemoryLayout<T>.size`
     /// describes neither the property nor a whole number of its elements.
-    func getPropertyDataBytes(_ address: AudioObjectPropertyAddress,
-                              size: inout UInt32,
-                              into buffer: UnsafeMutableRawPointer) -> OSStatus {
+    func getPropertyDataBytes(
+        _ address: AudioObjectPropertyAddress,
+        size: inout UInt32,
+        into buffer: UnsafeMutableRawPointer
+    ) -> OSStatus {
         var address = address
 
-        return AudioBackend.current.getPropertyData(objectID,
-                                                    address: &address,
-                                                    qualifierDataSize: 0,
-                                                    qualifierData: nil,
-                                                    dataSize: &size,
-                                                    data: buffer)
+        return AudioBackend.current.getPropertyData(
+            objectID,
+            address: &address,
+            qualifierDataSize: 0,
+            qualifierData: nil,
+            dataSize: &size,
+            data: buffer)
     }
 
-    func getPropertyDataArray<T>(_ address: AudioObjectPropertyAddress,
-                                 qualifierDataSize: UInt32?,
-                                 qualifierData: [UInt32],
-                                 value: inout [T],
-                                 andDefaultValue defaultValue: T) -> OSStatus {
-        Self.getPropertyDataArray(objectID,
-                                  address: address,
-                                  qualifierDataSize: qualifierDataSize,
-                                  qualifierData: qualifierData,
-                                  value: &value,
-                                  andDefaultValue: defaultValue)
+    func getPropertyDataArray<T>(
+        _ address: AudioObjectPropertyAddress,
+        qualifierDataSize: UInt32?,
+        qualifierData: [UInt32],
+        value: inout [T],
+        andDefaultValue defaultValue: T
+    ) -> OSStatus {
+        Self.getPropertyDataArray(
+            objectID,
+            address: address,
+            qualifierDataSize: qualifierDataSize,
+            qualifierData: qualifierData,
+            value: &value,
+            andDefaultValue: defaultValue)
     }
 
-    func getPropertyDataArray<T>(_ address: AudioObjectPropertyAddress,
-                                 value: inout [T],
-                                 andDefaultValue defaultValue: T) -> OSStatus {
-        Self.getPropertyDataArray(objectID,
-                                  address: address,
-                                  value: &value,
-                                  andDefaultValue: defaultValue)
+    func getPropertyDataArray<T>(
+        _ address: AudioObjectPropertyAddress,
+        value: inout [T],
+        andDefaultValue defaultValue: T
+    ) -> OSStatus {
+        Self.getPropertyDataArray(
+            objectID,
+            address: address,
+            value: &value,
+            andDefaultValue: defaultValue)
     }
 
-    func setPropertyData<T>(_ address: AudioObjectPropertyAddress,
-                            andValue value: inout T) -> OSStatus {
+    func setPropertyData<T>(
+        _ address: AudioObjectPropertyAddress,
+        andValue value: inout T
+    ) -> OSStatus {
         Self.setPropertyData(objectID, address: address, andValue: &value)
     }
 
-    func setPropertyDataArray<T>(_ address: AudioObjectPropertyAddress,
-                                 andValue value: inout [T]) -> OSStatus {
+    func setPropertyDataArray<T>(
+        _ address: AudioObjectPropertyAddress,
+        andValue value: inout [T]
+    ) -> OSStatus {
         Self.setPropertyDataArray(objectID, address: address, andValue: &value)
     }
 }
