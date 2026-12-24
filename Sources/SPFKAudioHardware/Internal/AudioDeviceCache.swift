@@ -184,11 +184,15 @@ extension AudioDeviceCache {
 
         let devices = try await allDevices()
 
-        let modelUIDs = devices.compactMap(\.modelUID)
-            .removingDuplicates()
+        // Each `modelUID` is a Core Audio read, so it is read once per device.
+        let identified = devices.compactMap { device in
+            device.modelUID.map { (device: device, modelUID: $0) }
+        }
 
-        for modelUIDs in modelUIDs {
-            let matches = devices.filter { $0.modelUID == modelUIDs }
+        for modelUID in identified.map(\.modelUID).removingDuplicates() {
+            let matches = identified.filter { $0.modelUID == modelUID }.map(\.device)
+
+            guard matches.count > 1 else { continue }
 
             let input = await matches.async.first {
                 await $0.isInputOnlyDevice

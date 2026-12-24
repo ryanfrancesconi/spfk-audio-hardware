@@ -206,6 +206,23 @@ extension HardwareSuite {
                 #expect(device.nominalSampleRate == 48000)
             }
         }
+
+        // MARK: - Listing
+
+        /// A model UID costs a Core Audio read, so pairing devices reads each one once.
+        @Test func splitDevicesReadsEachModelUIDOnce() async throws {
+            try await withMockDevices { mock in
+                let reads = OSAllocatedUnfairLock(initialState: 0)
+                mock.setReadHandler { key in
+                    guard key.selector == kAudioDevicePropertyModelUID else { return }
+                    reads.withLock { $0 += 1 }
+                }
+
+                _ = try await AudioHardwareManager.shared.splitDevices()
+
+                #expect(reads.withLock { $0 } == Self.deviceIDs.count)
+            }
+        }
     }
 }
 
