@@ -11,25 +11,27 @@ typealias PropertyAddressNotificationEventHandler = @Sendable (any PropertyAddre
 
 /// Manages a Core Audio property listener for a specific `AudioObjectID`.
 ///
-/// Registers a wildcard `AudioObjectPropertyListenerProc` via `AudioObjectAddPropertyListener`,
-/// which receives callbacks for all property changes on the target audio object. Incoming
+/// Registers an `AudioObjectPropertyListenerProc` via `AudioObjectAddPropertyListener`, by default
+/// with a wildcard address, which receives every property change on the target audio object. Incoming
 /// `AudioObjectPropertyAddress` values are mapped to typed `PropertyAddressNotification`
 /// instances (e.g., `AudioDeviceNotification`, `AudioStreamNotification`) using the
 /// provided `notificationType`, and forwarded to the event handler.
 ///
-/// Used by `AudioHardwareManager` to observe system-level hardware events and by
-/// `AudioObjectPool` to observe per-device and per-stream property changes.
-final class AudioObjectPropertyListener {
+/// Used by `AudioHardwareManager` to observe system-level hardware events, by `AudioObjectPool` to
+/// observe per-device and per-stream property changes, and by `AudioPropertyObservation`.
+final class AudioObjectPropertyListener: Sendable {
     let objectID: AudioObjectID
 
     let notificationType: any PropertyAddressNotification.Type
 
+    private let address: AudioObjectPropertyAddress
+
     private let eventHandler: PropertyAddressNotificationEventHandler?
 
-    /// The registry key passed to the HAL as client data while listening.
-    private var token: UInt?
+    /// The registry key passed to the HAL as client data; `nil` when not listening.
+    private let token = OSAllocatedUnfairLock<UInt?>(initialState: nil)
 
-    var isListening: Bool { token != nil }
+    var isListening: Bool { token.withLock { $0 != nil } }
 
     /// Creates a new property listener for the given audio object.
     ///
@@ -37,14 +39,17 @@ final class AudioObjectPropertyListener {
     ///   - notificationType: The `PropertyAddressNotification` type used to map raw
     ///     `AudioObjectPropertyAddress` values into typed notifications.
     ///   - objectID: The Core Audio object to observe.
+    ///   - address: The property to observe; every property by default.
     ///   - eventHandler: Invoked on the HAL's notification thread with each typed notification.
     init(
         notificationType: (some PropertyAddressNotification).Type,
         objectID: AudioObjectID,
+        address: AudioObjectPropertyAddress = .wildcard,
         eventHandler: PropertyAddressNotificationEventHandler?
     ) {
         self.notificationType = notificationType
         self.objectID = objectID
+        self.address = address
         self.eventHandler = eventHandler
     }
 
@@ -56,24 +61,24 @@ final class AudioObjectPropertyListener {
     ///
     /// - Throws: If `AudioObjectAddPropertyListener` returns an error status.
     func start() throws {
-        guard !isListening else {
-            return
+        try token.withLock { current in
+            guard current == nil else { return }
+
+            let receiver = Receiver(notificationType: notificationType, objectID: objectID, eventHandler: eventHandler)
+            let token = ListenerRegistry.insert(receiver)
+
+            var address = address
+            let status = AudioBackend.current.addPropertyListener(
+                objectID, address: &address, listener: propertyListenerProc, clientData: Self.clientData(for: token)
+            )
+
+            guard kAudioHardwareNoError == status else {
+                ListenerRegistry.remove(token)
+                throw NSError(description: "failed to start listening for (\(notificationType)) with error (\(status.fourCC))")
+            }
+
+            current = token
         }
-
-        let receiver = Receiver(notificationType: notificationType, objectID: objectID, eventHandler: eventHandler)
-        let token = ListenerRegistry.insert(receiver)
-
-        var address: AudioObjectPropertyAddress = .wildcard
-        let status = AudioBackend.current.addPropertyListener(
-            objectID, address: &address, listener: propertyListenerProc, clientData: Self.clientData(for: token)
-        )
-
-        guard kAudioHardwareNoError == status else {
-            ListenerRegistry.remove(token)
-            throw NSError(description: "failed to start listening for (\(notificationType)) with error (\(status.fourCC))")
-        }
-
-        self.token = token
     }
 
     /// Stops delivery, then removes the listener from Core Audio.
@@ -88,23 +93,23 @@ final class AudioObjectPropertyListener {
     /// - Throws: If `AudioObjectRemovePropertyListener` fails for any other reason. `isListening`
     ///   stays `true` in that case, so a caller may retry.
     func stop() throws {
-        guard let token else {
-            return
-        }
+        try token.withLock { current in
+            guard let token = current else { return }
 
-        ListenerRegistry.remove(token)
+            ListenerRegistry.remove(token)
 
-        var address: AudioObjectPropertyAddress = .wildcard
+            var address = address
 
-        switch AudioBackend.current.removePropertyListener(
-            objectID, address: &address, listener: propertyListenerProc, clientData: Self.clientData(for: token)
-        ) {
-        case kAudioHardwareNoError,
-             kAudioHardwareBadObjectError:
-            self.token = nil
+            switch AudioBackend.current.removePropertyListener(
+                objectID, address: &address, listener: propertyListenerProc, clientData: Self.clientData(for: token)
+            ) {
+            case kAudioHardwareNoError,
+                 kAudioHardwareBadObjectError:
+                current = nil
 
-        case let status:
-            throw NSError(description: "failed to stop listening for (\(notificationType)) with error (\(status.fourCC))")
+            case let status:
+                throw NSError(description: "failed to stop listening for (\(notificationType)) with error (\(status.fourCC))")
+            }
         }
     }
 
@@ -122,6 +127,9 @@ extension AudioObjectPropertyListener {
         let notificationType: any PropertyAddressNotification.Type
         let eventHandler: PropertyAddressNotificationEventHandler?
 
+        /// Whether delivery is still allowed. Held while the handler runs, by this receiver alone.
+        private let isActive = OSAllocatedUnfairLock(initialState: true)
+
         init(
             notificationType: any PropertyAddressNotification.Type,
             objectID: AudioObjectID,
@@ -136,13 +144,22 @@ extension AudioObjectPropertyListener {
         func receive(_ addresses: [AudioObjectPropertyAddress]) {
             guard let eventHandler else { return }
 
-            for address in addresses {
-                guard let notification = notificationType.init(objectID: objectID, propertyAddress: address) else {
-                    continue
-                }
+            isActive.withLock { isActive in
+                guard isActive else { return }
 
-                eventHandler(notification)
+                for address in addresses {
+                    guard let notification = notificationType.init(objectID: objectID, propertyAddress: address) else {
+                        continue
+                    }
+
+                    eventHandler(notification)
+                }
             }
+        }
+
+        /// Returns after any delivery in progress has finished; none starts afterwards.
+        func deactivate() {
+            isActive.withLock { $0 = false }
         }
     }
 
@@ -169,16 +186,14 @@ extension AudioObjectPropertyListener {
 
         /// Returns after any delivery to this token in progress has finished.
         static func remove(_ token: UInt) {
-            state.withLock { state in
-                state.receivers[token] = nil
-            }
+            let receiver = state.withLock { $0.receivers.removeValue(forKey: token) }
+            receiver?.deactivate()
         }
 
-        /// Delivers under the lock, so `remove(_:)` cannot return while a delivery is running.
+        /// Delivers under the receiver's own lock, so a slow handler holds up no other listener.
         static func deliver(_ addresses: [AudioObjectPropertyAddress], to token: UInt) {
-            state.withLock { state in
-                state.receivers[token]?.receive(addresses)
-            }
+            let receiver = state.withLock { $0.receivers[token] }
+            receiver?.receive(addresses)
         }
     }
 }

@@ -20,6 +20,7 @@ with `async` reads and writes.
 - Create and remove aggregate devices
 - Hardware, device and stream property changes posted to `NotificationCenter` as
   `AudioHardwareNotification`, `AudioDeviceNotification` and `AudioStreamNotification`
+- A direct callback for default output changes, for a response that cannot wait for the main actor
 
 ## Usage
 
@@ -36,6 +37,13 @@ try await device?.sampleRateUpdater.updateAndWait(sampleRate: 48000)
 for await note in NotificationCenter.default.notifications(named: .deviceListChanged) {
     guard case let .deviceListChanged(_, event) = note.object as? AudioHardwareNotification else { continue }
     print(event.addedDevices, event.removedDevices)
+}
+```
+
+```swift
+// Called on Core Audio's thread, until the observation is cancelled or released.
+let observation = try hardware.observeDefaultOutputDevice {
+    // Return quickly; hand slow work to another thread.
 }
 ```
 
@@ -62,7 +70,8 @@ notifications and device-list differences, and names channels.
 - The manager's device list is a cache updated from HAL notifications and can lag the hardware.
   `AudioDevice.lookup(uid:)` queries the HAL directly.
 - `setNominalSampleRate` returns before the rate has changed. Use `sampleRateUpdater` to wait for it.
-- Notifications are posted on the main actor.
+- Notifications are posted on the main actor, so a busy main thread delays them.
+  `observeDefaultOutputDevice(_:)` is not delayed by it.
 
 ## License
 

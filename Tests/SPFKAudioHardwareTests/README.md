@@ -11,6 +11,7 @@ hermetic majority of this target out of a package otherwise confined to `spfk-al
 | _(none)_ | `DefinitionTests` (10 suites), `AudioDeviceNamedChannelTests`, `ScopeTests` | Pure logic - no hardware, runs in milliseconds |
 | `.hardware` | `NullDeviceTests`, `AudioDevicePropertyTests`, `AudioStreamTests`, `AudioHardwareManagerTests`, `DefaultAudioDeviceTests`, `SampleRateStateTests` | Requires NullAudioDevice driver |
 | `.hardware` (isolation) | `MockPropertyTests`, `ProcessDeviceTests` | Mock-only, but swaps the global backend and so must not run in parallel |
+| `.hardware`, `.notification` (isolation) | `PropertyListenerMockTests`, `PropertyObservationMockTests` | Mock-only listener delivery and direct observation; swaps the global backend |
 | `.notification` | `AudioDeviceNotificationTests`, `AudioHardwareTests` | Hardware + async notification waits (timing-sensitive) |
 
 All hardware and notification suites use `@Suite(.serialized)` because they share the global `AudioHardwareManager` singleton and NullAudioDevice state.

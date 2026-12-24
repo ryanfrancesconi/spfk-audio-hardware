@@ -47,12 +47,19 @@ final class MockAudioBackend: AudioObjectBackend, Sendable {
         var setCalls = [PropertyKey: Data]()
 
         var listenerRecords = [ListenerRecord]()
+
+        var onRead: (@Sendable (PropertyKey) -> Void)?
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// Records of set calls for verification.
     var setCalls: [PropertyKey: Data] { state.withLock { $0.setCalls } }
+
+    /// Runs on the reading thread before each `getPropertyData`, so a test can count or stall reads.
+    func setReadHandler(_ handler: (@Sendable (PropertyKey) -> Void)?) {
+        state.withLock { $0.onRead = handler }
+    }
 
     // MARK: - Registration API
 
@@ -189,6 +196,8 @@ final class MockAudioBackend: AudioObjectBackend, Sendable {
     ) -> OSStatus {
         let key = PropertyKey(objectID: objectID, selector: address.mSelector,
                               scope: address.mScope, element: address.mElement)
+
+        state.withLock { $0.onRead }?(key)
 
         let (string, stored) = state.withLock { ($0.stringProperties[key], $0.properties[key]) }
 
