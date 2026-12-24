@@ -222,6 +222,35 @@ extension HardwareSuite {
             }
         }
 
+        // MARK: - Removal
+
+        /// A removed device takes its own streams and their listeners with it, and no other device's.
+        @Test func removingADeviceRemovesItsStreams() async throws {
+            try await withPooledMockDevice { device, mock in
+                let pool = AudioObjectPool.shared
+                let ownStreamID: AudioObjectID = 900_011
+                let otherStreamID: AudioObjectID = 900_012
+
+                for (streamID, owner) in [(ownStreamID, device.objectID), (otherStreamID, 900_002)] {
+                    mock.register(objectID: streamID, selector: kAudioObjectPropertyClass, value: kAudioStreamClassID)
+                    mock.register(objectID: streamID, selector: kAudioObjectPropertyOwner, value: owner)
+                    let _: AudioStream = try await pool.lookup(id: streamID)
+                }
+
+                await pool.startListening()
+                #expect(mock.listeners(for: ownStreamID).count == 1)
+
+                await pool.remove(device.objectID)
+
+                let ownStream: AudioStream? = await pool.get(ownStreamID)
+                let otherStream: AudioStream? = await pool.get(otherStreamID)
+                #expect(ownStream == nil)
+                #expect(mock.listeners(for: ownStreamID).isEmpty)
+                #expect(otherStream != nil)
+                #expect(mock.listeners(for: otherStreamID).count == 1)
+            }
+        }
+
         // MARK: - Pool identity
 
         /// Lookups of one ID that overlap all return the pooled instance, the one the listener updates.

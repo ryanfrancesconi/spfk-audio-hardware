@@ -40,15 +40,22 @@ public actor AudioObjectPool {
         pool[id] = audioObject
     }
 
+    /// Removes the object and the streams it owns, with their listeners.
     func remove(_ id: AudioObjectID) {
-        do {
-            try listeners[id]?.stop()
-        } catch {
-            Log.error(error)
-        }
+        let streamIDs = pool.values.compactMap { $0 as? AudioStream }
+            .filter { $0.owningObjectID == id }
+            .map(\.objectID)
 
-        listeners.removeValue(forKey: id)
-        pool.removeValue(forKey: id)
+        for id in [id] + streamIDs {
+            do {
+                try listeners[id]?.stop()
+            } catch {
+                Log.error(error)
+            }
+
+            listeners.removeValue(forKey: id)
+            pool.removeValue(forKey: id)
+        }
     }
 
     func removeAll() {

@@ -14,15 +14,26 @@ public final class AudioStream: AudioPropertyListenerModel, Sendable {
 
     public let objectID: AudioObjectID
 
+    /// The device this stream belongs to, kept because Core Audio cannot say once the device is gone.
+    let owningObjectID: AudioObjectID?
+
     /// Initializes an `AudioStream` by providing a valid `AudioObjectID` referencing an existing audio stream.
     public init(objectID: AudioObjectID) async throws {
         self.objectID = objectID
+
+        var owner = AudioObjectID(kAudioObjectUnknown)
+        let status = Self.getPropertyData(
+            objectID,
+            address: AudioObjectPropertyAddress(selector: kAudioObjectPropertyOwner),
+            andValue: &owner
+        )
+        owningObjectID = kAudioHardwareNoError == status ? owner : nil
 
         guard isAudioStream else {
             return
         }
 
-        guard (try? await owningObject()) != nil else {
+        guard owningObjectID != nil else {
             throw NSError(description: "owningObject can't be nil")
         }
     }
