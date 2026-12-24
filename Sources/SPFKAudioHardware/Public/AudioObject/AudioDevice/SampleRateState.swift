@@ -13,6 +13,9 @@ import SPFKBase
 public actor SampleRateState {
     var updateTask: Task<Float64?, Error>?
 
+    /// How long to wait for Core Audio's notification, in seconds.
+    var timeout: TimeInterval = 2
+
     /// The `AudioObjectID` of the device this state is associated with.
     public var objectID: AudioObjectID?
 
@@ -23,6 +26,10 @@ public actor SampleRateState {
     /// - Parameter objectID: The device's `AudioObjectID`.
     public func update(objectID: AudioObjectID) {
         self.objectID = objectID
+    }
+
+    func update(timeout: TimeInterval) {
+        self.timeout = timeout
     }
 
     /// Update the device sample rate and wait for the completion.
@@ -56,23 +63,28 @@ public actor SampleRateState {
             throw NSError(description: "\(nameAndID) doesn't support \(requestedRate) Hz")
         }
 
-        // Matched on objectID: any device may post this notification, and taking the first one to
-        // arrive validates the rate of whichever device that was. Confirmed happening in practice.
-        let task = Task<Float64?, Error> { [objectID] in
+        // Observing before the rate is set, so a notification that arrives at once is not missed.
+        let (rateChanges, continuation) = AsyncStream.makeStream(of: Void.self)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .deviceNominalSampleRateDidChange, object: nil, queue: nil
+        ) { notification in
+            // Any device may post this notification.
+            guard case let .deviceNominalSampleRateDidChange(notifiedID) = notification.object as? AudioDeviceNotification,
+                  notifiedID == objectID
+            else { return }
+
+            continuation.yield()
+        }
+
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+            continuation.finish()
+        }
+
+        let task = Task<Float64?, Error> { [timeout] in
             try await withThrowingTaskGroup(of: Float64?.self, returning: Float64?.self) { group in
                 group.addTask {
-                    for await notification in NotificationCenter.default.notifications(
-                        named: .deviceNominalSampleRateDidChange
-                    ) {
-                        guard let deviceNotification = notification.object as? AudioDeviceNotification,
-                              case let .deviceNominalSampleRateDidChange(notifiedID) = deviceNotification,
-                              notifiedID == objectID
-                        else {
-                            continue
-                        }
-
-                        let device: AudioDevice = try await AudioObjectPool.shared.lookup(id: objectID)
-
+                    for await _ in rateChanges {
                         // A late notification for an earlier change still reads the old rate.
                         guard device.nominalSampleRate == requestedRate else { continue }
 
@@ -83,8 +95,10 @@ public actor SampleRateState {
                 }
 
                 group.addTask {
-                    try await Task.sleep(seconds: 2)
-                    return nil
+                    try await Task.sleep(seconds: timeout)
+
+                    // The device may have changed without posting.
+                    return device.nominalSampleRate
                 }
 
                 let result = try await group.next()

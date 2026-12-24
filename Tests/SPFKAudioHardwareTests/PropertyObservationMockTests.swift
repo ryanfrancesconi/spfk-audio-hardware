@@ -167,6 +167,45 @@ extension HardwareSuite {
                 #expect(mock.listeners(for: Self.systemID).isEmpty)
             }
         }
+
+        // MARK: - Sample rate
+
+        /// The device posts its rate change before the call that sets the rate has returned.
+        @Test func updateAndWaitCatchesAnImmediateNotification() async throws {
+            try await withMockDevices { mock in
+                let id = Self.deviceIDs[0]
+                Self.registerRates(mock, id: id)
+                mock.setSetHandler { key in
+                    guard key.selector == kAudioDevicePropertyNominalSampleRate else { return }
+                    let notification = AudioDeviceNotification.deviceNominalSampleRateDidChange(objectID: id)
+                    NotificationCenter.default.post(name: notification.name, object: notification)
+                }
+
+                let device: AudioDevice = try await AudioDevice.lookup(id: id)
+                let timeout: TimeInterval = 10
+                await device.sampleRateUpdater.update(timeout: timeout)
+
+                let start = ContinuousClock.now
+                try await device.sampleRateUpdater.updateAndWait(sampleRate: 48000)
+
+                // Finishing only at the timeout means the notification was missed.
+                #expect(ContinuousClock.now - start < .seconds(timeout / 2))
+                #expect(device.nominalSampleRate == 48000)
+            }
+        }
+
+        /// The device takes the new rate and never says so.
+        @Test func updateAndWaitAcceptsAnUnannouncedChange() async throws {
+            try await withMockDevices { mock in
+                Self.registerRates(mock, id: Self.deviceIDs[0])
+
+                let device: AudioDevice = try await AudioDevice.lookup(id: Self.deviceIDs[0])
+                await device.sampleRateUpdater.update(timeout: 0.1)
+
+                try await device.sampleRateUpdater.updateAndWait(sampleRate: 48000)
+                #expect(device.nominalSampleRate == 48000)
+            }
+        }
     }
 }
 
@@ -220,5 +259,15 @@ extension HardwareSuite.PropertyObservationMockTests {
         }
 
         await pool.removeAll()
+    }
+
+    static func registerRates(_ mock: MockAudioBackend, id: AudioObjectID) {
+        mock.register(objectID: id, selector: kAudioDevicePropertyNominalSampleRate, value: Float64(44100), settable: true)
+        mock.registerArray(
+            objectID: id,
+            selector: kAudioDevicePropertyAvailableNominalSampleRates,
+            scope: kAudioObjectPropertyScopeWildcard,
+            values: [44100, 48000].map { AudioValueRange(mMinimum: $0, mMaximum: $0) }
+        )
     }
 }

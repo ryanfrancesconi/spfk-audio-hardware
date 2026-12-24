@@ -53,7 +53,8 @@ Swift 6 language mode with strict concurrency checking. `AudioHardwareManager`, 
 and each device's `SampleRateState` are actors. `AudioDevice` is a `Sendable` class whose property
 getters and setters are synchronous HAL calls with no actor hop; lookups and device lists are
 `async`. `updateAndWait(sampleRate:)` cancels a change already waiting and throws if the device
-has not confirmed the new rate before a timeout.
+does not have the new rate by a timeout. Some devices take the rate long before Core Audio announces
+it, so at the timeout the device itself is asked.
 
 ## Relation to CoreAudio's Swift API
 
