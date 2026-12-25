@@ -11,17 +11,7 @@ extension AudioDevice {
     /// a value of `-1` indicating that the device is currently available to all processes.
     ///
     /// - Returns: *(optional)* A `pid_t` value.
-    public var hogModePID: pid_t? {
-        guard let address = validAddress(
-            selector: kAudioDevicePropertyHogMode,
-            scope: kAudioObjectPropertyScopeWildcard
-        ) else { return nil }
-
-        var pid = pid_t()
-        let status = getPropertyData(address, andValue: &pid)
-
-        return noErr == status ? pid : nil
-    }
+    public var hogModePID: pid_t? { AudioDeviceReference(objectID: objectID).hogModePID }
 
     /// Toggles hog mode on/off
     ///

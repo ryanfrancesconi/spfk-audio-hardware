@@ -212,17 +212,7 @@ extension AudioDevice {
     ///
     /// - Returns: A `StereoPair` tuple containing the channel numbers.
     public func preferredChannelsForStereo(scope: Scope) -> StereoPair? {
-        guard let address = validAddress(
-            selector: kAudioDevicePropertyPreferredChannelsForStereo,
-            scope: scope.propertyScope
-        ) else { return nil }
-
-        var preferredChannels = [UInt32]()
-        let status = getPropertyDataArray(address, value: &preferredChannels, andDefaultValue: 0)
-
-        guard noErr == status, preferredChannels.count == 2 else { return nil }
-
-        return (left: preferredChannels[0], right: preferredChannels[1])
+        AudioDeviceReference(objectID: objectID).preferredChannelsForStereo(scope: scope)
     }
 
     /// Attempts to set the new preferred channels for stereo for a given scope.

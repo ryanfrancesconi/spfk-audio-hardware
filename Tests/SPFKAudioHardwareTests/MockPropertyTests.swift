@@ -1,6 +1,7 @@
 // Copyright Ryan Francesconi. All Rights Reserved. Revision History at https://github.com/ryanfrancesconi/spfk-audio-hardware
 
 import CoreAudio
+import Foundation
 import Testing
 
 @testable import SPFKAudioHardware
@@ -407,5 +408,55 @@ final class MockPropertyTests {
         #expect(deviceA.uid == "uid_a")
         #expect(deviceB.uid == "uid_b")
         #expect(deviceA != deviceB)
+    }
+
+    // MARK: - AudioDeviceReference
+
+    @Test func aUIDTranslatedToTheUnknownObjectIsNoDevice() {
+        let mock = MockAudioBackend()
+        mock.register(objectID: AudioObjectID(kAudioObjectSystemObject),
+                      selector: kAudioHardwarePropertyTranslateUIDToDevice,
+                      value: AudioObjectID(kAudioObjectUnknown))
+        AudioBackend._setForTesting(mock)
+
+        #expect(AudioDeviceReference(uid: "missing") == nil)
+    }
+
+    @Test func aFailedChannelCountIsNotZero() {
+        let mock = MockAudioBackend()
+        mock.markExists(objectID: 42,
+                        selector: kAudioDevicePropertyStreamConfiguration,
+                        scope: kAudioObjectPropertyScopeOutput)
+        AudioBackend._setForTesting(mock)
+
+        #expect(AudioDeviceReference(objectID: 42).channelCount(scope: .output) == nil)
+    }
+
+    @Test func channelCountAddsUpEveryStream() {
+        let list = AudioBufferList.allocate(maximumBuffers: 3)
+        defer { free(list.unsafeMutablePointer) }
+
+        for (index, channels) in [UInt32(2), 8, 1].enumerated() {
+            list[index] = AudioBuffer(mNumberChannels: channels, mDataByteSize: 0, mData: nil)
+        }
+
+        let bytes = UnsafeRawBufferPointer(
+            start: list.unsafePointer, count: AudioBufferList.sizeInBytes(maximumBuffers: 3)
+        )
+
+        let mock = MockAudioBackend()
+        mock.registerArray(objectID: 42,
+                           selector: kAudioDevicePropertyStreamConfiguration,
+                           scope: kAudioObjectPropertyScopeOutput,
+                           values: Array(bytes))
+        AudioBackend._setForTesting(mock)
+
+        #expect(AudioDeviceReference(objectID: 42).channelCount(scope: .output) == 11)
+    }
+
+    @Test func aDeviceThatIsNotAnAggregateHasNoSubDevices() {
+        AudioBackend._setForTesting(MockAudioBackend())
+
+        #expect(AudioDeviceReference(objectID: 42).activeSubDevices.isEmpty)
     }
 }

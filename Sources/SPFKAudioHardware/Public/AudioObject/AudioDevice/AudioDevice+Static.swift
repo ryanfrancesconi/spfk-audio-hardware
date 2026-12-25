@@ -27,31 +27,7 @@ extension AudioDevice {
     ///
     /// - Note: If unique identifier is not valid, `nil` will be returned.
     public static func lookup(uid: String) async throws -> AudioDevice {
-        let address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDeviceForUID,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        var deviceID = kAudioObjectUnknown
-        var cfUID = (uid as CFString)
-
-        let status: OSStatus = withUnsafeMutablePointer(to: &cfUID) { cfUIDPtr in
-            withUnsafeMutablePointer(to: &deviceID) { deviceIDPtr in
-                var translation = AudioValueTranslation(
-                    mInputData: cfUIDPtr,
-                    mInputDataSize: UInt32(MemoryLayout<CFString>.size),
-                    mOutputData: deviceIDPtr,
-                    mOutputDataSize: UInt32(MemoryLayout<AudioObjectID>.size)
-                )
-
-                return getPropertyData(
-                    AudioObjectID(kAudioObjectSystemObject),
-                    address: address,
-                    andValue: &translation
-                )
-            }
-        }
+        let (status, deviceID) = AudioDeviceReference.translate(uid: uid)
 
         guard noErr == status else {
             throw NSError(description: "lookup failed with error (\(status.fourCC))")

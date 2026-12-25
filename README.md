@@ -13,6 +13,7 @@ with `async` reads and writes.
 - List all devices, or filter by input, output, aggregate, Bluetooth, or matched input/output pairs
 - Get and set the default input, output and system output devices
 - List the devices another process is using
+- Read a device from its ID without `async`, for a Core Audio callback (`AudioDeviceReference`)
 - Read and write device properties: name, UID, transport type, sample rate, volume (scalar and dB),
   balance, mute, channel counts and names, stream formats, latency, safety offset, buffer size,
   clock source, hog mode
