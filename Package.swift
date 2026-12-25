@@ -28,6 +28,7 @@ let package = Package(
             name: "SPFKAudioHardwareTests",
             dependencies: [
                 .targetItem(name: "SPFKAudioHardware", condition: nil),
+                .product(name: "SPFKBaseTesting", package: "spfk-base"),
                 .product(name: "SPFKTesting", package: "spfk-testing"),
                 .product(name: "Numerics", package: "swift-numerics"),
             ]

@@ -5,6 +5,7 @@ import CoreAudio.AudioHardware
 import Foundation
 @testable import SPFKAudioHardware
 import SPFKBase
+import SPFKBaseTesting
 import Testing
 
 class NullDeviceTestCase: AudioHardwareTestCase {
