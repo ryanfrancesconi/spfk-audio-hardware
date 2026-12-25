@@ -185,7 +185,8 @@ extension AudioDevice {
         }
 
         for i in 0 ..< channelCount {
-            let string = name(channel: i, scope: scope)
+            // Element 0 is the device itself; its channels start at 1.
+            let string = name(channel: i + 1, scope: scope)
 
             let deviceChannel = AudioDeviceNamedChannel(
                 channel: i,

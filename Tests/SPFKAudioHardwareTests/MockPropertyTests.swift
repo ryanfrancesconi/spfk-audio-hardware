@@ -225,6 +225,38 @@ final class MockPropertyTests {
         #expect(device.preferredChannelsForStereo(scope: .output) == nil)
     }
 
+    /// Core Audio numbers a device's channels from 1; element 0 is the device itself.
+    @Test func channelNamesBelongToTheirOwnChannels() async throws {
+        let streamID: AudioObjectID = 4343
+
+        let (device, _) = try await MockDeviceFactory.makeDevice { mock, id in
+            let output = kAudioObjectPropertyScopeOutput
+            mock.registerArray(objectID: id, selector: kAudioDevicePropertyStreams, scope: output, values: [streamID])
+            mock.register(objectID: streamID, selector: kAudioObjectPropertyClass, value: kAudioStreamClassID)
+            mock.registerString(objectID: streamID, selector: kAudioObjectPropertyName, value: "Stream")
+            mock.register(objectID: streamID, selector: kAudioObjectPropertyOwner, value: id)
+            mock.register(objectID: streamID, selector: kAudioStreamPropertyDirection, value: UInt32(0))
+
+            var format = AudioStreamBasicDescription()
+            format.mChannelsPerFrame = 3
+            mock.register(objectID: streamID, selector: kAudioStreamPropertyPhysicalFormat, scope: output, value: format)
+
+            mock.registerString(objectID: id, selector: kAudioObjectPropertyElementName, scope: output, element: 0, value: "")
+            for (element, name) in [(1, "MON L"), (2, "MON R"), (3, "LINE 1")] {
+                mock.registerString(
+                    objectID: id, selector: kAudioObjectPropertyElementName, scope: output, element: UInt32(element), value: name
+                )
+            }
+
+            mock.registerArray(
+                objectID: id, selector: kAudioDevicePropertyPreferredChannelsForStereo, scope: output, values: [UInt32(2), UInt32(3)]
+            )
+        }
+
+        #expect(await device.namedChannels(scope: .output).map(\.name) == ["MON L", "MON R", "LINE 1"])
+        #expect(await device.preferredChannelsDescription(scope: .output) == "2 - MON R + 3 - LINE 1")
+    }
+
     // MARK: - Sample Rate Properties
 
     @Test func nominalSampleRateReturnsValueWhenRegistered() async throws {

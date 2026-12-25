@@ -252,8 +252,8 @@ extension AudioDevice {
         guard let preferredChannelsForStereo = preferredChannelsForStereo(scope: scope) else { return nil }
 
         var namedChannels = await namedChannels(scope: scope).filter {
-            $0.channel == preferredChannelsForStereo.left ||
-                $0.channel == preferredChannelsForStereo.right
+            $0.channel + 1 == preferredChannelsForStereo.left ||
+                $0.channel + 1 == preferredChannelsForStereo.right
         }
 
         namedChannels = namedChannels.sorted(by: { lhs, rhs -> Bool in
