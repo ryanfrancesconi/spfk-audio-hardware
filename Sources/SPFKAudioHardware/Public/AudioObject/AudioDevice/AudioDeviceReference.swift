@@ -86,6 +86,30 @@ extension AudioDeviceReference {
         return noErr == getPropertyData(address, andValue: &rate) ? rate : nil
     }
 
+    /// The clock the device runs on, 0 when unknown. Devices with the same nonzero domain do not drift
+    /// apart. Nil when the read fails.
+    public var clockDomain: UInt32? {
+        guard let address = validAddress(selector: kAudioDevicePropertyClockDomain) else { return nil }
+
+        var value = UInt32(0)
+        return noErr == getPropertyData(address, andValue: &value) ? value : nil
+    }
+
+    /// The device's own count of frames and the host time that goes with it, both as of now. Two reads far
+    /// enough apart give the rate the device really runs at. Nil while the device is not running.
+    ///
+    /// The count starts over when the device stops or changes its rate, and is meaningless until the first
+    /// callback after a start.
+    public var currentTime: AudioTimeStamp? {
+        var time = AudioTimeStamp()
+        time.mFlags = .sampleHostTimeValid
+
+        guard noErr == AudioDeviceGetCurrentTime(objectID, &time),
+              time.mFlags.contains(.sampleHostTimeValid) else { return nil }
+
+        return time
+    }
+
     /// The process with exclusive use of the device, or `-1` when it is free. Some aggregates report 0.
     public var hogModePID: pid_t? {
         guard let address = validAddress(

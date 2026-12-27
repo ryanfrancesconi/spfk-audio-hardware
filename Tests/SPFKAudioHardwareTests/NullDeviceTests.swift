@@ -1,6 +1,7 @@
 // Copyright Ryan Francesconi. All Rights Reserved. Revision History at https://github.com/ryanfrancesconi/spfk-audio-hardware
 // Based on SimplyCoreAudio by Ruben Nine (c) 2014-2024. Revision History at https://github.com/rnine/SimplyCoreAudio
 
+import AVFoundation
 import CoreAudio
 import Foundation
 import Numerics
@@ -333,6 +334,35 @@ extension HardwareSuite {
             let nullDevice = try #require(nullDevice)
 
             #expect(nullDevice.clockDomain == 0)
+        }
+
+        /// The Null device counts frames by the host clock, so the two advance together.
+        @Test func currentTimeAdvancesOnlyWhileRunning() async throws {
+            let nullDevice = try #require(nullDevice)
+            let device = AudioDeviceReference(objectID: nullDevice.objectID)
+            let sampleRate = try #require(device.nominalSampleRate)
+            #expect(device.currentTime == nil)
+
+            let hasRun = Locked(false)
+            var proc: AudioDeviceIOProcID?
+            try #require(noErr == AudioDeviceCreateIOProcIDWithBlock(&proc, device.objectID, nil) { _, _, _, _, _ in
+                hasRun.set(true)
+            })
+            let id = try #require(proc)
+            defer { AudioDeviceDestroyIOProcID(device.objectID, id) }
+            try #require(noErr == AudioDeviceStart(device.objectID, id))
+            defer { AudioDeviceStop(device.objectID, id) }
+
+            try await waitUntil("the device runs") { hasRun.value }
+            let first = try #require(device.currentTime)
+            // The stretch of time that is measured.
+            try await wait(sec: 0.5)
+            let second = try #require(device.currentTime)
+
+            let byDevice = (second.mSampleTime - first.mSampleTime) / sampleRate
+            let byClock = AVAudioTime.seconds(forHostTime: second.mHostTime - first.mHostTime)
+            #expect(byClock >= 0.5)
+            #expect(abs(byDevice - byClock) < 0.001)
         }
 
         /// The buffer is 512 frames, so counting it would show.
