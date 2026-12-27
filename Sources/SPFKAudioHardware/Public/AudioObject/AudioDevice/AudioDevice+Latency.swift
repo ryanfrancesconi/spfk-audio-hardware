@@ -17,6 +17,9 @@ extension AudioDevice {
     /// * kAudioDevicePropertyLatency
     /// * kAudioDevicePropertyBufferFrameSize
     ///
+    /// Not for placing audio by the time stamps an IOProc receives: those already include the safety
+    /// offset and the buffer. Use ``deviceAndStreamLatency(scope:)`` there.
+    ///
     /// - Parameter scope: A scope.
     ///
     /// - Returns: A `UInt32` value with the total frames of latency in the device.
@@ -80,6 +83,22 @@ extension AudioDevice {
                                          scope: scope.propertyScope) else { return nil }
 
         return getProperty(address: address)
+    }
+
+    /// The frames between an IOProc's time stamp and the sound at the device: ``deviceLatency(scope:)``
+    /// plus the stream's own latency, without the safety offset and the buffer.
+    ///
+    /// Where a device's streams differ, the largest is used.
+    ///
+    /// - Parameter scope: A scope.
+    ///
+    /// - Returns: *(optional)* A `UInt32` value with the latency in frames, or nil when the device's
+    /// own latency or its streams cannot be read.
+    public func deviceAndStreamLatency(scope: Scope) async -> UInt32? {
+        guard let deviceLatency = deviceLatency(scope: scope),
+              let streams = await streams(scope: scope) else { return nil }
+
+        return deviceLatency + (streams.compactMap(\.latency).max() ?? 0)
     }
 
     /// The safety offset frames for the specified scope.

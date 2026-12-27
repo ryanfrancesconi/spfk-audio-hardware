@@ -16,7 +16,7 @@ with `async` reads and writes.
 - Read a device from its ID without `async`, for a Core Audio callback (`AudioDeviceReference`)
 - Read and write device properties: name, UID, transport type, sample rate, volume (scalar and dB),
   balance, mute, channel counts and names, stream formats, latency, safety offset, buffer size,
-  clock source, hog mode
+  clock source and domain, hog mode
 - Change sample rate and wait for the device to confirm it (`SampleRateState`)
 - Create and remove aggregate devices
 - Hardware, device and stream property changes posted to `NotificationCenter` as

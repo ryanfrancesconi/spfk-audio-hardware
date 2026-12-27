@@ -7,6 +7,15 @@ import Foundation
 // MARK: - 𝍄 Clock Source Functions
 
 extension AudioDevice {
+    /// The clock this device runs on. Devices reporting the same nonzero domain share one clock and do
+    /// not drift apart.
+    ///
+    /// - Returns: *(optional)* A `UInt32` with the domain, 0 when the device does not know it.
+    public var clockDomain: UInt32? {
+        guard let address = validAddress(selector: kAudioDevicePropertyClockDomain) else { return nil }
+        return getProperty(address: address)
+    }
+
     /// The current clock source identifier for this audio device.
     ///
     /// - Returns: *(optional)* A `UInt32` containing the clock source identifier.

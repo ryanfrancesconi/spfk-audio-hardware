@@ -329,6 +329,20 @@ extension HardwareSuite {
             #expect(kAudioHardwareNoError != nullDevice.setClockSourceID(0))
         }
 
+        @Test func clockDomain() async throws {
+            let nullDevice = try #require(nullDevice)
+
+            #expect(nullDevice.clockDomain == 0)
+        }
+
+        /// The buffer is 512 frames, so counting it would show.
+        @Test(arguments: [Scope.output, Scope.input])
+        func deviceAndStreamLatency(scope: Scope) async throws {
+            let nullDevice = try #require(nullDevice)
+
+            await #expect(nullDevice.deviceAndStreamLatency(scope: scope) == 0)
+        }
+
         @Test func totalLatency() async throws {
             let nullDevice = try #require(nullDevice)
 

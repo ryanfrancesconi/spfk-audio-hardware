@@ -70,6 +70,22 @@ extension AudioDeviceReference {
         return noErr == getPropertyData(address, andValue: &value) ? value != 0 : nil
     }
 
+    /// False once the device is gone. Nil when the read fails, which it also does for a device that is gone.
+    public var isAlive: Bool? {
+        guard let address = validAddress(selector: kAudioDevicePropertyDeviceIsAlive) else { return nil }
+
+        var value = UInt32(0)
+        return noErr == getPropertyData(address, andValue: &value) ? value != 0 : nil
+    }
+
+    /// The rate the device is set to. Nil when the read fails.
+    public var nominalSampleRate: Float64? {
+        guard let address = validAddress(selector: kAudioDevicePropertyNominalSampleRate) else { return nil }
+
+        var rate = Float64(0)
+        return noErr == getPropertyData(address, andValue: &rate) ? rate : nil
+    }
+
     /// The process with exclusive use of the device, or `-1` when it is free. Some aggregates report 0.
     public var hogModePID: pid_t? {
         guard let address = validAddress(
@@ -89,6 +105,17 @@ extension AudioDeviceReference {
         guard noErr == getPropertyDataArray(address, value: &ids, andDefaultValue: kAudioObjectUnknown) else { return [] }
 
         return ids.filter { $0 != kAudioObjectUnknown }.map { AudioDeviceReference(objectID: $0) }
+    }
+
+    /// The device another process has exclusive use of: this one, or for an aggregate, which has no hog
+    /// mode of its own, one of its members. Nil when IO can start here.
+    public var heldByAnotherProcess: AudioDeviceReference? {
+        ([self] + activeSubDevices).first { $0.hogModePID.map(Self.isAnotherProcess) ?? false }
+    }
+
+    /// A free device reports -1, and some aggregates report 0.
+    static func isAnotherProcess(_ hogModePID: pid_t) -> Bool {
+        hogModePID > 0 && hogModePID != getpid()
     }
 
     /// The channel numbers, counted from 1, that the device plays or records stereo on.

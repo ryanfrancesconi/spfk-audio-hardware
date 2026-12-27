@@ -459,4 +459,32 @@ final class MockPropertyTests {
 
         #expect(AudioDeviceReference(objectID: 42).activeSubDevices.isEmpty)
     }
+
+    /// Pro Tools' aggregate reports 0 while nothing holds it; reading that as a holder refused every
+    /// start on it.
+    @Test(arguments: [(pid_t(-1), false), (0, false), (getpid(), false), (getppid(), true)])
+    func onlyAnotherLiveProcessHoldsADevice(hogModePID: pid_t, isHeld: Bool) {
+        let mock = MockAudioBackend()
+        mock.register(objectID: 42,
+                      selector: kAudioDevicePropertyHogMode,
+                      scope: kAudioObjectPropertyScopeWildcard,
+                      value: hogModePID)
+        AudioBackend._setForTesting(mock)
+
+        #expect((AudioDeviceReference(objectID: 42).heldByAnotherProcess != nil) == isHeld)
+    }
+
+    @Test func anAggregateIsHeldThroughItsMember() {
+        let mock = MockAudioBackend()
+        mock.registerArray(objectID: 42,
+                           selector: kAudioAggregateDevicePropertyActiveSubDeviceList,
+                           values: [AudioObjectID(43), 44])
+        mock.register(objectID: 44,
+                      selector: kAudioDevicePropertyHogMode,
+                      scope: kAudioObjectPropertyScopeWildcard,
+                      value: getppid())
+        AudioBackend._setForTesting(mock)
+
+        #expect(AudioDeviceReference(objectID: 42).heldByAnotherProcess?.objectID == 44)
+    }
 }

@@ -5,7 +5,7 @@ import CoreAudio
 import IOKit.audio
 
 /// Indicates the transport type used by an `AudioDevice`.
-public enum TransportType: String {
+public enum TransportType: String, Sendable {
     /// Unknown Transport Type
     case unknown = "Unknown"
 
