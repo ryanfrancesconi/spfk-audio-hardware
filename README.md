@@ -57,6 +57,12 @@ getters and setters are synchronous HAL calls with no actor hop; lookups and dev
 does not have the new rate by a timeout. Some devices take the rate long before Core Audio announces
 it, so at the timeout the device itself is asked.
 
+## Testing against a device
+
+`SPFKAudioHardwareTesting` is a library for test targets. It picks an output that doesn't depend on what
+the Mac is set to: Apple's Null Audio Device, which is silent, or a built-in output where that driver isn't
+installed. A build of the driver is in `Tests/Extras`.
+
 ## Relation to CoreAudio's Swift API
 
 Since macOS 15, CoreAudio's Swift overlay has its own object model of the HAL: the `AudioHardware*`

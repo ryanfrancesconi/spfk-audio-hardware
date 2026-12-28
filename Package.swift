@@ -11,6 +11,10 @@ let package = Package(
             name: "SPFKAudioHardware",
             targets: ["SPFKAudioHardware",]
         ),
+        .library(
+            name: "SPFKAudioHardwareTesting",
+            targets: ["SPFKAudioHardwareTesting",]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/ryanfrancesconi/spfk-base", from: "1.2.2"),
@@ -24,10 +28,17 @@ let package = Package(
                 .product(name: "SPFKBase", package: "spfk-base"),
             ]
         ),
+        .target(
+            name: "SPFKAudioHardwareTesting",
+            dependencies: [
+                .targetItem(name: "SPFKAudioHardware", condition: nil),
+            ]
+        ),
         .testTarget(
             name: "SPFKAudioHardwareTests",
             dependencies: [
                 .targetItem(name: "SPFKAudioHardware", condition: nil),
+                .targetItem(name: "SPFKAudioHardwareTesting", condition: nil),
                 .product(name: "SPFKBaseTesting", package: "spfk-base"),
                 .product(name: "SPFKTesting", package: "spfk-testing"),
                 .product(name: "Numerics", package: "swift-numerics"),

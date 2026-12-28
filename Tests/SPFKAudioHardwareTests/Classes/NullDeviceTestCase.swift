@@ -4,6 +4,7 @@
 import CoreAudio.AudioHardware
 import Foundation
 @testable import SPFKAudioHardware
+import SPFKAudioHardwareTesting
 import SPFKBase
 import SPFKBaseTesting
 import Testing
@@ -11,7 +12,7 @@ import Testing
 class NullDeviceTestCase: AudioHardwareTestCase {
     let nullDevice_name = "Null Audio Device"
     let nullDevice_manufacturer = "Apple Inc."
-    static let nullDeviceUID = "NullAudioDevice_UID"
+    static let nullDeviceUID = TestOutputDevice.nullDeviceUID
     let nullDevice_uid = NullDeviceTestCase.nullDeviceUID
     let nullDevice_modelUID = "NullAudioDevice_ModelUID"
     let nullDevice_configurationApplication = "com.apple.audio.AudioMIDISetup"
